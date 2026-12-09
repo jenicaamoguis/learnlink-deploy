@@ -226,15 +226,10 @@ export default function App() {
   }, []);
 
   const go = v => {
-    const nextView =
-      user?.role === "student" && v === "quiz" && !selectedTopic
-        ? "lessons"
-        : v;
-
-    sessionStorage.setItem("learnlink_view", nextView);
-    setView(nextView);
-    window.scrollTo(0, 0);
-  };
+  sessionStorage.setItem("learnlink_view", v);
+  setView(v);
+  window.scrollTo(0, 0);
+};
 
   const signIn = u => {
     setSelectedTopic(null);
