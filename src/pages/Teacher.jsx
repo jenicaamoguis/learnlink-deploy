@@ -1062,88 +1062,84 @@ export function Perf() {
 }
 
 export function EditLesson() {
-  const [topics, setTopics] = useState([]);
-  const [subjects, setSubjects] = useState([]);
   const [selectedTopicId, setSelectedTopicId] = useState("");
   const [subjectId, setSubjectId] = useState("");
-  const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [topicsLoading, setTopicsLoading] = useState(true);
-  const [subjectsLoading, setSubjectsLoading] = useState(true);
+  const [subjectLoading, setSubjectLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [topicsError, setTopicsError] = useState("");
-  const [subjectsError, setSubjectsError] = useState("");
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-
   const submitting = useRef(false);
 
-    useEffect(() => {
+  useEffect(() => {
     let active = true;
 
-    getTopics()
-      .then(data => {
-        if (active) setTopics(data);
-      })
-      .catch(err => {
-        if (active) setTopicsError(err.message);
-      })
-      .finally(() => {
-        if (active) setTopicsLoading(false);
-      });
+    async function loadOrCreateSubject() {
+      try {
+        const subjects = await getApiData("/subject/api/getAllSubjects");
 
-    getApiData("/subject/api/getAllSubjects")
-      .then(data => {
-        if (!Array.isArray(data)) {
+        if (!Array.isArray(subjects)) {
           throw new Error("The subject endpoint returned an unexpected response.");
         }
 
-        if (active) setSubjects(data);
-      })
-      .catch(err => {
-        if (active) setSubjectsError(err.message);
-      })
-      .finally(() => {
-        if (active) setSubjectsLoading(false);
-      });
+        let subject = subjects.find(
+          item =>
+            String(item.name || "").trim().toLowerCase() === "english" &&
+            Number(item.gradeLevel) === 6
+        );
+
+        if (!subject) {
+          const { token, headerName } = await getCsrfToken();
+
+          const response = await fetch(
+            `${API_URL}/subject/api/postNewSubject`,
+            {
+              method: "POST",
+              credentials: "include",
+              headers: {
+                "Content-Type": "application/json",
+                [headerName]: token
+              },
+              body: JSON.stringify({
+                name: "English",
+                gradeLevel: 6
+              })
+            }
+          );
+
+          const createdSubject = await response.json().catch(() => null);
+
+          if (!response.ok) {
+            throw new Error(
+              createdSubject?.detail ||
+              createdSubject?.message ||
+              `Could not create Grade 6 English (${response.status}).`
+            );
+          }
+
+          subject = createdSubject;
+        }
+
+        if (!subject || subject.subjectId == null) {
+          throw new Error("The server did not return a valid subject ID.");
+        }
+
+        if (active) {
+          setSubjectId(String(subject.subjectId));
+        }
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setSubjectLoading(false);
+      }
+    }
+
+    loadOrCreateSubject();
 
     return () => {
       active = false;
     };
   }, []);
-
-  const loadTopic = id => {
-    setSelectedTopicId(id);
-    setError("");
-    setMessage("");
-
-    if (!id) {
-      setSubjectId("");
-      setTitle("");
-      setContent("");
-      return;
-    }
-
-    const topic = topics.find(item => String(item.topicId) === id);
-
-    if (!topic) return;
-
-    setTitle(topic.title || "");
-    setContent(topic.lessonContent || "");
-
-    const matchingSubject = subjects.find(
-      item => String(item.subjectId) === String(topic.subjectId)
-    );
-
-    if (matchingSubject) {
-      setSubjectId(String(matchingSubject.subjectId));
-    } else {
-      setSubjectId("");
-      setError(
-        "This topic refers to a subject that is not available. Choose an existing subject before saving."
-      );
-    }
-  };
 
   const submit = async action => {
     if (submitting.current) return;
@@ -1151,19 +1147,13 @@ export function EditLesson() {
     setError("");
     setMessage("");
 
-    const selectedSubject = subjects.find(
-      item => String(item.subjectId) === subjectId
-    );
-
-    if (!selectedSubject) {
-      setError(
-        "Choose a subject from the subjects loaded from the backend before saving."
-      );
+    if (!subjectId) {
+      setError("Grade 6 English is not ready. Please try again.");
       return;
     }
 
-    if (!title.trim() || !content.trim()) {
-      setError("Enter both a lesson title and lesson content.");
+    if (!content.trim()) {
+      setError("Enter the lesson content before saving.");
       return;
     }
 
@@ -1172,7 +1162,6 @@ export function EditLesson() {
 
     try {
       const updatingTopic = Boolean(selectedTopicId);
-
       const url = updatingTopic
         ? `${API_URL}/topic/api/putTopic?id=${encodeURIComponent(selectedTopicId)}`
         : `${API_URL}/topic/api/postNewTopic`;
@@ -1190,14 +1179,14 @@ export function EditLesson() {
             [headerName]: token
           },
           body: JSON.stringify({
-            subjectId: selectedSubject.subjectId,
-            title: title.trim(),
+            subjectId: Number(subjectId),
+            title: "Cause and Effect",
             lessonContent: content.trim()
           })
         });
       } catch {
         throw new Error(
-          "Could not reach the LearnLink server. Check that the backend is running."
+          "Could not reach the LearnLink server. Check your connection and try again."
         );
       }
 
@@ -1220,30 +1209,17 @@ export function EditLesson() {
         throw new Error("The server did not confirm the topic was saved.");
       }
 
-      if (updatingTopic) {
-        setMessage(
-          `Topic updated successfully (ID ${savedTopic.topicId}).`
-        );
-
-        try {
-          const refreshedTopics = await getTopics();
-          setTopics(refreshedTopics);
-          setTopicsError("");
-        } catch (refreshError) {
-          setError(
-            `The topic was updated, but the topic list could not be refreshed: ${refreshError.message}`
-          );
-        }
-      } else {
-        setTopics(current => [savedTopic, ...current]);
+      if (!updatingTopic) {
         setSelectedTopicId(String(savedTopic.topicId));
-
-        setMessage(
-          action === "publish"
-            ? `Topic created successfully (ID ${savedTopic.topicId}). The backend does not store publish status.`
-            : `Topic saved successfully (ID ${savedTopic.topicId}). The backend does not store draft status.`
-        );
       }
+
+      setMessage(
+        updatingTopic
+          ? `Lesson updated successfully (ID ${savedTopic.topicId}).`
+          : action === "publish"
+            ? `Lesson created successfully (ID ${savedTopic.topicId}). The backend does not store publish status.`
+            : `Lesson saved successfully (ID ${savedTopic.topicId}). The backend does not store draft status.`
+      );
     } catch (err) {
       setError(err.message);
     } finally {
@@ -1258,96 +1234,23 @@ export function EditLesson() {
       <p className="mut">Grade 6 English • Lesson 5</p>
 
       <div className="card">
-        <label htmlFor="existingTopic" style={{ marginTop: 0 }}>
-          Load existing topic
-        </label>
-
-        <select
-          id="existingTopic"
-          value={selectedTopicId}
-          disabled={
-            topicsLoading ||
-            subjectsLoading ||
-            !!subjectsError ||
-            subjects.length === 0
-          }
-          onChange={event => loadTopic(event.target.value)}
-        >
-          <option value="">
-            {topicsLoading
-              ? "Loading topics..."
-              : "Start a new topic or choose one to load"}
-          </option>
-
-          {topics.map(topic => (
-            <option key={topic.topicId} value={topic.topicId}>
-              {topic.title} (ID {topic.topicId})
-            </option>
-          ))}
-        </select>
-
-        {topicsError && (
-          <p className="fb wrong" role="alert">
-            Could not load existing topics: {topicsError}
-          </p>
-        )}
-
-        {subjectsLoading && (
-          <p className="mut">Loading subjects...</p>
-        )}
-
-        {subjectsError && (
-          <p className="fb wrong" role="alert">
-            Could not load subjects. Saving is disabled: {subjectsError}
-          </p>
-        )}
-
-        {!subjectsLoading &&
-          !subjectsError &&
-          subjects.length === 0 && (
-            <p className="fb wrong" role="alert">
-              No subjects exist yet. Create a subject before saving a topic.
-            </p>
-          )}
-
-        <label htmlFor="subjectId">Subject</label>
-
-        <select
-          id="subjectId"
-          value={subjectId}
-          disabled={
-            subjectsLoading ||
-            !!subjectsError ||
-            subjects.length === 0
-          }
-          onChange={event => setSubjectId(event.target.value)}
-        >
-          <option value="">Select an existing subject</option>
-
-          {subjects.map(subject => (
-            <option key={subject.subjectId} value={subject.subjectId}>
-              {subject.name} (ID {subject.subjectId})
-            </option>
-          ))}
-        </select>
-
-        <label htmlFor="lt">Lesson title</label>
-
-        <input
-          id="lt"
-          value={title}
-          onChange={event => setTitle(event.target.value)}
-        />
+        <label>Lesson title</label>
+        <p>Cause and Effect</p>
 
         <label htmlFor="lc">Content</label>
-
         <textarea
           id="lc"
           rows="6"
           value={content}
           onChange={event => setContent(event.target.value)}
+          disabled={subjectLoading || saving}
+          placeholder="Enter the lesson content..."
         />
       </div>
+
+      {subjectLoading && (
+        <p className="mut">Preparing Grade 6 English...</p>
+      )}
 
       {error && (
         <p className="fb wrong" role="alert">
@@ -1364,13 +1267,7 @@ export function EditLesson() {
       <button
         className="btn s"
         onClick={() => submit("save")}
-        disabled={
-          saving ||
-          subjectsLoading ||
-          !!subjectsError ||
-          subjects.length === 0 ||
-          !subjectId
-        }
+        disabled={saving || subjectLoading || !subjectId}
       >
         {saving ? "Saving..." : "Save"}
       </button>{" "}
@@ -1378,13 +1275,7 @@ export function EditLesson() {
       <button
         className="btn"
         onClick={() => submit("publish")}
-        disabled={
-          saving ||
-          subjectsLoading ||
-          !!subjectsError ||
-          subjects.length === 0 ||
-          !subjectId
-        }
+        disabled={saving || subjectLoading || !subjectId}
       >
         {saving ? "Saving..." : "Publish"}
       </button>
