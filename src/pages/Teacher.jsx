@@ -307,7 +307,11 @@ export function Panel() {
   const [createError, setCreateError] = useState("");
   const [createMessage, setCreateMessage] = useState("");
 
-  const [studentId, setStudentId] = useState("60002");
+  const [availableStudents, setAvailableStudents] = useState([]);
+  const [studentSearch, setStudentSearch] = useState("");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [studentsLoading, setStudentsLoading] = useState(true);
+  const [studentsError, setStudentsError] = useState("");
   const [enrolling, setEnrolling] = useState(false);
   const [enrollError, setEnrollError] = useState("");
   const [enrollMessage, setEnrollMessage] = useState("");
@@ -316,6 +320,43 @@ export function Panel() {
   const enrollingRef = useRef(false);
 
   const classData = useTeacherClassData();
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadAvailableStudents = async () => {
+      setStudentsLoading(true);
+      setStudentsError("");
+
+      try {
+        const students = await getApiData("/class/api/available-students");
+
+        if (!cancelled) {
+          setAvailableStudents(Array.isArray(students) ? students : []);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setStudentsError(err.message);
+        }
+      } finally {
+        if (!cancelled) {
+          setStudentsLoading(false);
+        }
+      }
+    };
+
+    loadAvailableStudents();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const filteredAvailableStudents = availableStudents.filter(student =>
+    `${student.studentName} ${student.email}`
+      .toLowerCase()
+      .includes(studentSearch.toLowerCase().trim())
+  );
+
 
   const list = classData.students.filter(student =>
     student.studentName.toLowerCase().includes(q.toLowerCase())
@@ -434,17 +475,16 @@ export function Panel() {
 
   const enrollStudent = async event => {
     event.preventDefault();
-
     if (enrollingRef.current) return;
 
     setEnrollError("");
     setEnrollMessage("");
 
-    const parsedStudentId = Number(studentId);
+    const parsedStudentId = Number(selectedStudentId);
     const selectedClassId = classData.selectedClass?.classId;
 
     if (!Number.isSafeInteger(parsedStudentId) || parsedStudentId <= 0) {
-      setEnrollError("Enter a valid Student ID.");
+      setEnrollError("Please select a valid student.");
       return;
     }
 
@@ -480,11 +520,18 @@ export function Panel() {
         throw new Error(
           result?.detail ||
           result?.message ||
-          `Student enrollment failed (${response.status}).`
+          (response.status === 409
+            ? "This student may already be enrolled in a class. Refresh the list and choose another student."
+            : `Student enrollment failed (${response.status}).`)
         );
       }
 
       setEnrollMessage("Student enrolled successfully.");
+      setSelectedStudentId("");
+      setStudentSearch("");
+      setAvailableStudents(previous =>
+        previous.filter(student => student.studentId !== parsedStudentId)
+      );
       classData.refreshClasses();
     } catch (err) {
       setEnrollError(err.message);
@@ -575,22 +622,64 @@ export function Panel() {
           </p>
 
           <form onSubmit={enrollStudent}>
-            <label htmlFor="enrollStudentId">Student ID</label>
-
+            <label htmlFor="studentSearch">Search student</label>
             <input
-              id="enrollStudentId"
-              type="number"
-              min="1"
-              step="1"
-              value={studentId}
-              onChange={event => setStudentId(event.target.value)}
-              required
-              disabled={enrolling}
+              id="studentSearch"
+              type="search"
+              placeholder="Enter student name or email"
+              value={studentSearch}
+              onChange={event => {
+                setStudentSearch(event.target.value);
+                setSelectedStudentId("");
+              }}
+              disabled={enrolling || studentsLoading}
             />
 
-            <p className="mut">
-              Student account: teststudent@gmail.com
-            </p>
+            <label htmlFor="availableStudent">Select student</label>
+            <select
+              id="availableStudent"
+              value={selectedStudentId}
+              onChange={event => setSelectedStudentId(event.target.value)}
+              required
+              disabled={enrolling || studentsLoading || !!studentsError}
+            >
+              <option value="">Select a student</option>
+              {filteredAvailableStudents.map(student => (
+                <option
+                  key={student.studentId}
+                  value={student.studentId}
+                >
+                  {student.studentName} — {student.email}
+                </option>
+              ))}
+            </select>
+
+            {studentsLoading && (
+              <p className="mut" role="status">
+                Loading available students...
+              </p>
+            )}
+
+            {studentsError && (
+              <p className="fb wrong" role="alert">
+                Could not load students: {studentsError}
+              </p>
+            )}
+
+            {!studentsLoading && !studentsError &&
+              availableStudents.length === 0 && (
+                <p className="mut">
+                  No students are currently available for enrollment.
+                </p>
+              )}
+
+            {!studentsLoading && !studentsError &&
+              availableStudents.length > 0 &&
+              filteredAvailableStudents.length === 0 && (
+                <p className="mut">
+                  No students match your search.
+                </p>
+              )}
 
             {enrollError && (
               <p className="fb wrong" role="alert">
@@ -609,7 +698,9 @@ export function Panel() {
               type="submit"
               disabled={
                 enrolling ||
-                !studentId.trim() ||
+                studentsLoading ||
+                !!studentsError ||
+                !selectedStudentId ||
                 !classData.selectedClass
               }
             >
