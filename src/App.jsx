@@ -5,7 +5,7 @@ import { getCsrfToken } from "./api";
 import { API_URL } from "./config/api";
 import { Login, Register, Reset } from "./pages/Auth";
 import { Home, Lessons, Lesson, Quiz, Progress, Profile, StudentIcon } from "./pages/Student";
-import { Panel, StudentDetail, Perf, EditLesson } from "./pages/Teacher";
+import { Panel, StudentDetail, Perf, EditLesson, CreateQuiz } from "./pages/Teacher";
 
 const STUDENT_NAV_ITEMS = [
   ["home", "Dashboard", "home"],
@@ -17,6 +17,7 @@ const STUDENT_NAV_ITEMS = [
 const TEACHER_NAV_ITEMS = [
   ["panel", "Class", "home"],
   ["edit", "Lessons", "book"],
+  ["create-quiz", "Create Quiz", "quiz"],
   ["perf", "Progress", "progress"]
 ];
 
@@ -297,7 +298,8 @@ export default function App() {
     panel: <Panel go={go} pick={setStu} />,
     student: <StudentDetail i={stu} go={go} />,
     perf: <Perf />,
-    edit: <EditLesson />
+    edit: <EditLesson />,
+    "create-quiz": <CreateQuiz />
   };
 
   const active = { lesson: "lessons", student: "panel" }[view] || view;
@@ -343,8 +345,8 @@ export default function App() {
           <b className="topbar-profile-name" title={user.name}>
             {user.name}
           </b>
-          <div className="mut topbar-profile-meta">
-            {user.role} • Section 6-A
+                    <div className="mut topbar-profile-meta">
+            {user.role}
           </div>
         </div>
       </header>

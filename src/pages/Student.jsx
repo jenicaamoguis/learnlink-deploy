@@ -899,10 +899,7 @@ export function Profile({ user, logout }) {
             <h2>{user.name}</h2>
             <span className="profile-role-badge">{roleLabel}</span>
           </div>
-          <div className="profile-metadata">
-            <span>Riverside Elementary</span>
-            <span>Section 6-A</span>
-          </div>
+
         </div>
       </section>
 

@@ -40,7 +40,6 @@ const TEACHER_CLASS_STORAGE_KEY = "learnlink_teacher_class_id";
 
 function useTeacherClassData() {
   const classRequestId = useRef(0);
-
   const [classes, setClasses] = useState([]);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [students, setStudents] = useState([]);
@@ -247,20 +246,15 @@ function percentageLabel(value) {
 
 function classLabel(classData) {
   if (!classData) return "";
-
   const parts = [];
-
   if (classData.gradeLevel != null) {
     parts.push(`Grade ${classData.gradeLevel}`);
   }
-
   if (classData.sectionName) {
-    parts.push(classData.sectionName);
+    parts.push(sectionLabel(classData));
   }
-
   return parts.join(" • ");
 }
-
 function studentInitials(name) {
   return (
     name
@@ -565,10 +559,10 @@ export function Panel() {
       </header>
 
       <section className="card" aria-labelledby="create-class-title">
-        <h2 id="create-class-title">Create Grade 6 Class</h2>
+        <h2 id="create-class-title">Create Class</h2>
 
         <p className="mut">
-          Create a class section for your Grade 6 students.
+          Create a class section for your students.
         </p>
 
         <form onSubmit={createClass}>
@@ -579,7 +573,7 @@ export function Panel() {
           <input
             id="newSectionName"
             type="text"
-            placeholder="Example: 6-A"
+            placeholder="Example: A"
             value={sectionName}
             onChange={event => setSectionName(event.target.value)}
             maxLength={64}
@@ -1231,7 +1225,7 @@ export function EditLesson() {
   return (
     <>
       <h1>Edit lesson</h1>
-      <p className="mut">Grade 6 English • Lesson 5</p>
+      <p className="mut"></p>
 
       <div className="card">
         <label>Lesson title</label>
@@ -1279,6 +1273,639 @@ export function EditLesson() {
       >
         {saving ? "Saving..." : "Publish"}
       </button>
+    </>
+  );
+}
+
+export function CreateQuiz() {
+  const [topic, setTopic] = useState(null);
+  const [quiz, setQuiz] = useState(null);
+  const [quizzes, setQuizzes] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [selectedQuizId, setSelectedQuizId] = useState("");
+  const [questions, setQuestions] = useState([]);
+  const [removedQuestionIds, setRemovedQuestionIds] = useState([]);
+  const [title, setTitle] = useState("");
+  const [passingScore, setPassingScore] = useState("70");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const submitting = useRef(false);
+
+useEffect(() => {
+  let active = true;
+
+  async function loadQuiz() {
+    try {
+      const [topicData, quizData] = await Promise.all([
+        getTopics(),
+        getApiData("/quiz/api/getAllQuizzes")
+      ]);
+
+      if (!Array.isArray(quizData)) {
+        throw new Error("The quiz endpoint returned an unexpected response.");
+      }
+
+      const causeEffectTopic = topicData.find(item =>
+        item.title?.trim().toLowerCase().includes("cause and effect")
+      );
+
+      if (!causeEffectTopic) {
+        throw new Error("The Grade 6 Cause and Effect lesson was not found.");
+      }
+
+      const topicQuizzes = quizData.filter(
+        item => Number(item.topicId) === Number(causeEffectTopic.topicId)
+      );
+
+      const firstQuiz = topicQuizzes[0] || null;
+
+      let questionData = [];
+
+      if (firstQuiz) {
+        questionData = await getApiData(
+          `/question/api/quiz/${firstQuiz.quizId}/manage`
+        );
+
+        if (!Array.isArray(questionData)) {
+          throw new Error("The quiz questions returned an unexpected response.");
+        }
+      }
+
+      if (!active) return;
+
+      setTopic(causeEffectTopic);
+      setQuizzes(topicQuizzes);
+      setQuiz(firstQuiz);
+      setSelectedQuizId(firstQuiz ? String(firstQuiz.quizId) : "");
+      setTitle(firstQuiz?.title || "");
+      setPassingScore(String(firstQuiz?.passingScore ?? 70));
+
+      setQuestions(questionData.map(question => ({
+        questionId: question.questionId,
+        questionText: question.questionText || "",
+        options: Array.isArray(question.options)
+          ? question.options
+          : ["", "", "", ""],
+        correctAnswer: question.correctAnswer || ""
+      })));
+    } catch (err) {
+      if (active) setError(err.message);
+    } finally {
+      if (active) setLoading(false);
+    }
+  }
+
+  loadQuiz();
+
+  return () => {
+    active = false;
+  };
+}, []);
+
+  const requestWithCsrf = async (path, method, body) => {
+    const { token, headerName } = await getCsrfToken();
+
+    let response;
+
+    try {
+      response = await fetch(`${API_URL}${path}`, {
+        method,
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+          [headerName]: token
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+      });
+    } catch {
+      throw new Error("Could not reach the LearnLink server. Please try again.");
+    }
+
+    const data = await response.json().catch(() => null);
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw Object.assign(new Error("The requested record was not found."), {
+          status: 404
+        });
+      }
+
+      throw new Error(
+        data?.detail ||
+        data?.message ||
+        `Request failed (${response.status}).`
+      );
+    }
+
+    return data;
+  };
+
+  const updateQuestion = (questionIndex, field, value) => {
+    setQuestions(current =>
+      current.map((question, index) =>
+        index === questionIndex
+          ? { ...question, [field]: value }
+          : question
+      )
+    );
+  };
+
+  const updateOption = (questionIndex, optionIndex, value) => {
+    setQuestions(current =>
+      current.map((question, index) => {
+        if (index !== questionIndex) return question;
+
+        const previousValue = question.options[optionIndex];
+        const options = question.options.map((option, i) =>
+          i === optionIndex ? value : option
+        );
+
+        return {
+          ...question,
+          options,
+          correctAnswer:
+            question.correctAnswer === previousValue
+              ? value
+              : question.correctAnswer
+        };
+      })
+    );
+  };
+
+  const addQuestion = () => {
+    setQuestions(current => [
+      ...current,
+      {
+        questionId: null,
+        questionText: "",
+        options: ["", "", "", ""],
+        correctAnswer: ""
+      }
+    ]);
+  };
+
+  const removeQuestion = questionIndex => {
+    const question = questions[questionIndex];
+
+    if (question.questionId != null) {
+      setRemovedQuestionIds(current =>
+        current.includes(question.questionId)
+          ? current
+          : [...current, question.questionId]
+      );
+    }
+
+    setQuestions(current =>
+      current.filter((_, index) => index !== questionIndex)
+    );
+  };
+
+  const addOption = questionIndex => {
+    setQuestions(current =>
+      current.map((question, index) =>
+        index === questionIndex
+          ? { ...question, options: [...question.options, ""] }
+          : question
+      )
+    );
+  };
+
+  const removeOption = (questionIndex, optionIndex) => {
+    setQuestions(current =>
+      current.map((question, index) => {
+        if (index !== questionIndex) return question;
+
+        const removedValue = question.options[optionIndex];
+
+        return {
+          ...question,
+          options: question.options.filter((_, i) => i !== optionIndex),
+          correctAnswer:
+            question.correctAnswer === removedValue
+              ? ""
+              : question.correctAnswer
+        };
+      })
+    );
+  };
+
+  const validateForm = () => {
+    if (!topic) {
+      throw new Error("The Cause and Effect lesson is not available.");
+    }
+
+    if (!title.trim() || title.trim().length > 255) {
+      throw new Error("Enter a quiz title (maximum 255 characters).");
+    }
+
+    const score = Number(passingScore);
+
+    if (!Number.isInteger(score) || score < 0 || score > 100) {
+      throw new Error("Passing score must be a whole number from 0 to 100.");
+    }
+
+    if (questions.length === 0) {
+      throw new Error("Add at least one question.");
+    }
+
+    questions.forEach((question, index) => {
+      if (
+        !question.questionText.trim() ||
+        question.questionText.trim().length > 255
+      ) {
+        throw new Error(
+          `Question ${index + 1} needs text (maximum 255 characters).`
+        );
+      }
+
+      const options = question.options.map(option => option.trim());
+
+      if (
+        options.length < 2 ||
+        options.some(option => !option || option.length > 500)
+      ) {
+        throw new Error(
+          `Question ${index + 1} needs at least two nonempty choices.`
+        );
+      }
+
+      if (
+        new Set(options.map(option => option.toLowerCase())).size !== options.length
+      ) {
+        throw new Error(`Question ${index + 1} has duplicate answer choices.`);
+      }
+
+      if (!options.includes(question.correctAnswer.trim())) {
+        throw new Error(
+          `Choose a correct answer for question ${index + 1}.`
+        );
+      }
+    });
+  };
+
+  const saveQuiz = async () => {
+    if (submitting.current) return;
+
+    setError("");
+    setMessage("");
+
+    try {
+      validateForm();
+      submitting.current = true;
+      setSaving(true);
+
+      let activeQuiz = quiz;
+
+      if (!activeQuiz) {
+        const created = await requestWithCsrf(
+  "/quiz/api/postNewQuiz",
+  "POST",
+  {
+    topicId: Number(topic.topicId),
+    title: title.trim(),
+    passingScore: Number(passingScore),
+  }
+);
+
+        if (!created || !Number.isInteger(created.quizId)) {
+          throw new Error("The server did not return a valid quiz ID.");
+        }
+
+        activeQuiz = created;
+setQuiz(created);
+setSelectedQuizId(String(created.quizId));
+setQuizzes(current => [...current, created]);
+      } else {
+        const updated = await requestWithCsrf(
+  `/quiz/api/putQuiz?id=${activeQuiz.quizId}`,
+  "PUT",
+  {
+    topicId: Number(topic.topicId),
+    title: title.trim(),
+    passingScore: Number(passingScore),
+  }
+);
+
+        activeQuiz = updated;
+setQuiz(updated);
+setQuizzes(current =>
+  current.map(item =>
+    item.quizId === updated.quizId ? updated : item
+  )
+);
+      }
+
+      let workingQuestions = questions.map(question => ({ ...question }));
+
+      for (let index = 0; index < workingQuestions.length; index++) {
+        const question = workingQuestions[index];
+
+        const payload = {
+          quizId: activeQuiz.quizId,
+          questionText: question.questionText.trim(),
+          type: "multiple-choice",
+          options: question.options.map(option => option.trim()),
+          correctAnswer: question.correctAnswer.trim()
+        };
+
+        const saved = question.questionId != null
+          ? await requestWithCsrf(
+              `/question/api/putQuestion?id=${question.questionId}`,
+              "PUT",
+              payload
+            )
+          : await requestWithCsrf(
+              "/question/api/postNewQuestion",
+              "POST",
+              payload
+            );
+
+        if (saved?.questionId != null) {
+          workingQuestions[index] = {
+            ...question,
+            questionId: saved.questionId
+          };
+          setQuestions([...workingQuestions]);
+        }
+      }
+
+      for (const questionId of removedQuestionIds) {
+        try {
+          await requestWithCsrf(
+            `/question/api/deleteQuestion/${questionId}`,
+            "DELETE"
+          );
+        } catch (err) {
+          if (err.status !== 404) throw err;
+        }
+
+        setRemovedQuestionIds(current =>
+          current.filter(id => id !== questionId)
+        );
+      }
+
+      setQuestions(workingQuestions);
+      setMessage(`"${title.trim()}" was saved successfully.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      submitting.current = false;
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <>
+        <h1>Cause and Effect Quiz</h1>
+        <section className="card">
+          <p className="mut">Loading the Grade 6 quiz...</p>
+        </section>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <h1>{quiz ? "Edit quiz" : "Create quiz"}</h1>
+      <p className="mut">
+
+      </p>
+
+      {error && <p className="fb wrong" role="alert">{error}</p>}
+      {message && <p className="fb good" role="status">{message}</p>}
+
+      <section className="card">
+        <h2>Lesson</h2>
+        <p><strong>Grade 6 English – Cause and Effect</strong></p>
+        {quiz && (
+          <p className="mut">
+            Editing existing quiz: {quiz.title}
+          </p>
+        )}
+
+
+<h2>Quiz selection</h2>
+
+<label htmlFor="quiz-select">Choose an existing quiz</label>
+
+
+<select
+  id="quiz-select"
+  value={selectedQuizId}
+  disabled={saving || loading}
+  onChange={async event => {
+    const selectedId = event.target.value;
+
+    setError("");
+    setMessage("");
+    setRemovedQuestionIds([]);
+
+    if (!selectedId) {
+      setSelectedQuizId("");
+      setQuiz(null);
+      setTitle("");
+      setPassingScore("70");
+      setQuestions([
+        {
+          questionId: null,
+          questionText: "",
+          options: ["", "", "", ""],
+          correctAnswer: ""
+        }
+      ]);
+      return;
+    }
+
+    const selected = quizzes.find(
+      item => String(item.quizId) === selectedId
+    );
+
+    if (!selected) {
+      setError("The selected quiz could not be found.");
+      return;
+    }
+
+    setLoading(true);
+
+    try {
+      const questionData = await getApiData(
+        `/question/api/quiz/${selected.quizId}/manage`
+      );
+
+      if (!Array.isArray(questionData)) {
+        throw new Error("The quiz questions returned an unexpected response.");
+      }
+
+      setSelectedQuizId(selectedId);
+      setQuiz(selected);
+      setTitle(selected.title || "");
+      setPassingScore(String(selected.passingScore ?? 70));
+
+      setQuestions(questionData.map(question => ({
+        questionId: question.questionId,
+        questionText: question.questionText || "",
+        options: Array.isArray(question.options)
+          ? question.options
+          : ["", "", "", ""],
+        correctAnswer: question.correctAnswer || ""
+      })));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }}
+>
+  <option value="">Create a new quiz</option>
+
+  {quizzes.map(item => (
+    <option key={item.quizId} value={String(item.quizId)}>
+      {item.title}
+    </option>
+  ))}
+</select>
+
+
+<h2>Quiz details</h2>
+
+<label htmlFor="quiz-title">Quiz title</label>
+<input
+  id="quiz-title"
+  value={title}
+  maxLength={255}
+  disabled={saving}
+  onChange={event => setTitle(event.target.value)}
+  placeholder="Enter quiz title"
+/>
+
+<label htmlFor="quiz-passing-score">Passing score (%)</label>
+<input
+  id="quiz-passing-score"
+  type="number"
+  min="0"
+  max="100"
+  step="1"
+  value={passingScore}
+  disabled={saving}
+    onChange={event => setPassingScore(event.target.value)}
+/>
+</section>
+
+{questions.map((question, questionIndex) => (
+        <section className="card" key={question.questionId ?? `new-${questionIndex}`}>
+          <h3>Question {questionIndex + 1}</h3>
+
+          <label htmlFor={`quiz-question-${questionIndex}`}>
+            Question text
+          </label>
+          <textarea
+            id={`quiz-question-${questionIndex}`}
+            rows="3"
+            maxLength={255}
+            value={question.questionText}
+            disabled={saving}
+            onChange={event =>
+              updateQuestion(questionIndex, "questionText", event.target.value)
+            }
+            placeholder="Enter your question"
+          />
+
+          <h4>Answer choices</h4>
+
+          {question.options.map((option, optionIndex) => (
+            <div key={optionIndex}>
+              <label htmlFor={`quiz-option-${questionIndex}-${optionIndex}`}>
+                Choice {optionIndex + 1}
+              </label>
+              <input
+                id={`quiz-option-${questionIndex}-${optionIndex}`}
+                value={option}
+                maxLength={500}
+                disabled={saving}
+                onChange={event =>
+                  updateOption(questionIndex, optionIndex, event.target.value)
+                }
+                placeholder={`Enter choice ${optionIndex + 1}`}
+              />
+
+              {question.options.length > 2 && (
+                <button
+                  type="button"
+                  className="btn s"
+                  onClick={() => removeOption(questionIndex, optionIndex)}
+                  disabled={saving}
+                >
+                  Remove choice
+                </button>
+              )}
+            </div>
+          ))}
+
+          <button
+            type="button"
+            className="btn s"
+            onClick={() => addOption(questionIndex)}
+            disabled={saving}
+          >
+            Add choice
+          </button>
+
+          <label htmlFor={`quiz-answer-${questionIndex}`}>
+            Correct answer
+          </label>
+          <select
+            id={`quiz-answer-${questionIndex}`}
+            value={question.correctAnswer}
+            disabled={saving}
+            onChange={event =>
+              updateQuestion(questionIndex, "correctAnswer", event.target.value)
+            }
+          >
+            <option value="">Select the correct answer</option>
+            {question.options.map((option, optionIndex) => (
+              <option
+                key={optionIndex}
+                value={option}
+                disabled={!option.trim()}
+              >
+                {option.trim() || `Choice ${optionIndex + 1} (empty)`}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn s"
+            onClick={() => removeQuestion(questionIndex)}
+            disabled={saving || questions.length === 1}
+          >
+            Remove question
+          </button>
+        </section>
+      ))}
+
+      <button
+        type="button"
+        className="btn s"
+        onClick={addQuestion}
+        disabled={saving}
+      >
+        Add another question
+      </button>
+
+      <div style={{ marginTop: "18px" }}>
+        <button
+          type="button"
+          className="btn"
+          onClick={saveQuiz}
+          disabled={saving || loading}
+        >
+          {saving ? "Saving..." : quiz ? "Save changes" : "Create quiz"}
+        </button>
+      </div>
     </>
   );
 }

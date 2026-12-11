@@ -31,17 +31,52 @@ async function postAuth(path, data) {
   }
 
   if (!response.ok) {
-    if (response.status === 401) throw new Error("Invalid email or password.");
-    if (response.status === 409) throw new Error("An account with this email already exists.");
+    if (
+      path === "login" &&
+      (response.status === 401 || response.status === 403)
+    ) {
+      throw new Error("Incorrect email or password. Please try again.");
+    }
+
+    if (response.status === 409 && path === "register") {
+      throw new Error("An account with this email already exists. Please log in or use a different email address.");
+    }
+
+    if (response.status === 401) {
+      throw new Error("Your session has expired. Please try again.");
+    }
+
+    if (response.status === 403) {
+      throw new Error("You don't have permission to perform this action. Please try again.");
+    }
+
+    if (response.status === 400) {
+      throw new Error(
+        result.detail ||
+        result.message ||
+        "Some information is invalid. Please check your entries and try again."
+      );
+    }
+
+    if (response.status === 404) {
+      throw new Error("The requested LearnLink service could not be found.");
+    }
+
+    if (response.status === 429) {
+      throw new Error("Too many attempts. Please wait a moment and try again.");
+    }
+
+    if (response.status >= 500) {
+      throw new Error("The LearnLink server is temporarily unavailable. Please try again later.");
+    }
 
     throw new Error(
       result.detail ||
       result.message ||
       result.error ||
-      "The request failed. Please try again."
+      "We couldn't complete your request. Please try again."
     );
   }
-
   if (result.userId == null || !result.name || !result.email || !result.role) {
     throw new Error("The server returned an incomplete account response.");
   }
@@ -181,7 +216,7 @@ const Roles = ({ role, setRole }) => (
 );
 
 export function Login({ go, signIn }) {
-  const [role, setRole] = useState("student");
+
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -338,7 +373,7 @@ export function Login({ go, signIn }) {
                   aria-label={passwordVisible ? "Hide password" : "Show password"}
                   aria-pressed={passwordVisible}
                 >
-                  <LoginIcon name={passwordVisible ? "eyeOff" : "eye"} />
+                  <LoginIcon name={passwordVisible ? "eye" : "eyeOff"} />
                 </button>
               </div>
             </div>
@@ -348,10 +383,6 @@ export function Login({ go, signIn }) {
                 Forgot password?
               </button>
             </p>
-
-            <div className="login-role-selector">
-              <Roles role={role} setRole={setRole} />
-            </div>
 
             {err && <p className="fb wrong" role="alert">{err}</p>}
 
@@ -393,26 +424,55 @@ export function Register({ go, signIn }) {
   });
   const [err, setErr] = useState("");
   const [loading, setLoading] = useState(false);
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [confirmPasswordVisible, setConfirmPasswordVisible] = useState(false);
   const submitting = useRef(false);
 
-  const set = k => e => setF({ ...f, [k]: e.target.value });
+  const set = k => e => {
+    setF(current => ({ ...current, [k]: e.target.value }));
+    if (err) setErr("");
+  };
 
   const submit = async () => {
     if (submitting.current) return;
 
     setErr("");
 
-    if (
-      !f.name.trim() ||
-      !f.email.trim() ||
-      !f.pw ||
-      !f.pc ||
-      f.pw.length < 8 ||
-      f.pw !== f.pc
-    ) {
-      setErr(
-        "Fill in every field. Use a password of at least 8 characters that matches the confirmation."
-      );
+    const name = f.name.trim();
+    const email = f.email.trim();
+
+    if (!name) {
+      setErr("Please enter your full name.");
+      return;
+    }
+
+    if (!email) {
+      setErr("Please enter your email address.");
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setErr("Please enter a valid email address.");
+      return;
+    }
+
+    if (!f.pw) {
+      setErr("Please enter a password.");
+      return;
+    }
+
+    if (f.pw.length < 8) {
+      setErr("Your password must contain at least 8 characters.");
+      return;
+    }
+
+    if (!f.pc) {
+      setErr("Please confirm your password.");
+      return;
+    }
+
+    if (f.pw !== f.pc) {
+      setErr("Your passwords do not match. Please check both fields.");
       return;
     }
 
@@ -421,20 +481,20 @@ export function Register({ go, signIn }) {
 
     try {
       await postAuth("register", {
-        fullName: f.name.trim(),
-        email: f.email.trim(),
+        fullName: name,
+        email,
         password: f.pw,
         role: role === "student" ? "Student" : "Teacher"
       });
 
       const account = await postAuth("login", {
-        email: f.email.trim(),
+        email,
         password: f.pw
       });
 
       signIn(account);
     } catch (error) {
-      setErr(error.message);
+      setErr(error.message || "We couldn't create your account. Please try again.");
     } finally {
       submitting.current = false;
       setLoading(false);
@@ -448,39 +508,83 @@ export function Register({ go, signIn }) {
     >
       <Roles role={role} setRole={setRole} />
 
-      <label htmlFor="fn">Full name</label>
-      <input id="fn" value={f.name} onChange={set("name")} />
+      <div className="register-field">
+        <label htmlFor="fn">Full name</label>
+        <input
+          id="fn"
+          type="text"
+          value={f.name}
+          onChange={set("name")}
+          placeholder="Enter your full name"
+          autoComplete="name"
+        />
+      </div>
 
-      <label htmlFor="em">Email</label>
-      <input
-        id="em"
-        type="email"
-        value={f.email}
-        onChange={set("email")}
-      />
+      <div className="register-field">
+        <label htmlFor="em">Email</label>
+        <input
+          id="em"
+          type="email"
+          value={f.email}
+          onChange={set("email")}
+          placeholder="you@example.com"
+          autoComplete="email"
+        />
+      </div>
 
-      <label htmlFor="pw">Password</label>
-      <input
-        id="pw"
-        type="password"
-        value={f.pw}
-        onChange={set("pw")}
-        placeholder="At least 8 characters"
-      />
+      <div className="register-field">
+        <label htmlFor="pw">Password</label>
+        <div className="register-password-wrap">
+          <input
+            id="pw"
+            type={passwordVisible ? "text" : "password"}
+            value={f.pw}
+            onChange={set("pw")}
+            placeholder="At least 8 characters"
+            autoComplete="new-password"
+          />
+          <button
+            type="button"
+            className="register-password-toggle"
+            onClick={() => setPasswordVisible(visible => !visible)}
+            aria-label={passwordVisible ? "Hide password" : "Show password"}
+            aria-pressed={passwordVisible}
+          >
+            <LoginIcon name={passwordVisible ? "eye" : "eyeOff"} />
+          </button>
+        </div>
+      </div>
 
-      <label htmlFor="pc">Confirm password</label>
-      <input
-        id="pc"
-        type="password"
-        value={f.pc}
-        onChange={set("pc")}
-      />
+      <div className="register-field">
+        <label htmlFor="pc">Confirm password</label>
+        <div className="register-password-wrap">
+          <input
+            id="pc"
+            type={confirmPasswordVisible ? "text" : "password"}
+            value={f.pc}
+            onChange={set("pc")}
+            placeholder="Re-enter your password"
+            autoComplete="new-password"
+          />
+          <button
+            type="button"
+            className="register-password-toggle"
+            onClick={() => setConfirmPasswordVisible(visible => !visible)}
+            aria-label={confirmPasswordVisible ? "Hide confirmation password" : "Show confirmation password"}
+            aria-pressed={confirmPasswordVisible}
+          >
+            <LoginIcon name={confirmPasswordVisible ? "eye" : "eyeOff"} />
+          </button>
+        </div>
+      </div>
 
       {err && <p className="fb wrong" role="alert">{err}</p>}
 
-      <br />
-
-      <button className="btn w" onClick={submit} disabled={loading}>
+      <button
+        className="btn w"
+        onClick={submit}
+        disabled={loading}
+      >
         {loading ? "Creating account..." : "Create account"}
       </button>
 

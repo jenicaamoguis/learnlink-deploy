@@ -936,3 +936,196 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:10px 6px
  .performance-quiz-row{padding:11px}
  .performance-quiz-row-heading{align-items:flex-start}
 }
+
+
+/* Login page refinements */
+.login-input-wrap input {
+  transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.login-input-wrap input:focus {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 13%, transparent);
+  outline: none;
+}
+
+.login-password-toggle {
+  transition: background .18s ease, color .18s ease, transform .15s ease;
+}
+
+.login-password-toggle:active {
+  transform: scale(.94);
+}
+
+.login-card .fb.wrong {
+  border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent);
+  font-size: .88rem;
+  line-height: 1.45;
+}
+
+.login-submit:disabled {
+  cursor: wait;
+  opacity: .7;
+  transform: none;
+}
+
+
+/* Create Account field refinements */
+.auth .register-field {
+  margin: 0 0 17px;
+  width: 100%;
+}
+
+.auth .register-field label {
+  color: var(--ink);
+  display: block;
+  font-size: .88rem;
+  margin: 0 0 7px;
+}
+
+.auth .register-field > input,
+.auth .register-password-wrap input {
+  box-sizing: border-box;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--ink);
+  font: inherit;
+  height: 49px;
+  padding: 0 14px;
+  transition: border-color .18s ease, box-shadow .18s ease;
+  width: 100%;
+}
+
+.auth .register-field input::placeholder {
+  color: var(--mut);
+  opacity: .75;
+}
+
+.auth .register-field > input:focus,
+.auth .register-password-wrap input:focus {
+  border-color: var(--acc);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 13%, transparent);
+  outline: none;
+}
+
+.register-password-wrap {
+  align-items: center;
+  display: flex;
+  position: relative;
+  width: 100%;
+}
+
+.auth .register-password-wrap input {
+  padding-right: 49px;
+}
+
+.register-password-toggle {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: var(--mut);
+  cursor: pointer;
+  display: flex;
+  height: 36px;
+  justify-content: center;
+  padding: 0;
+  position: absolute;
+  right: 8px;
+  transition: background .18s ease, color .18s ease, transform .15s ease;
+  width: 36px;
+}
+
+.register-password-toggle:hover {
+  background: color-mix(in srgb, var(--acc) 10%, transparent);
+  color: var(--ink);
+}
+
+.register-password-toggle:active {
+  transform: scale(.94);
+}
+
+.register-password-toggle svg {
+  height: 19px;
+  width: 19px;
+}
+
+
+/* Keep dashboard sidebar menu items left-aligned on desktop */
+@media (min-width: 761px) {
+  .student-sidebar nav.student-side-nav {
+    align-items: stretch;
+    justify-items: stretch;
+    justify-content: start;
+    text-align: left;
+  }
+
+  .student-sidebar nav.student-side-nav > .student-side-link {
+    justify-self: stretch;
+    justify-content: flex-start;
+    text-align: left;
+    width: 100%;
+  }
+}
+
+/* Keep sidebar menu items horizontal at narrow desktop/mobile widths */
+@media (max-width: 760px) {
+  .student-sidebar nav.student-side-nav > .student-side-link {
+    align-items: center;
+    flex-direction: row;
+    justify-content: flex-start;
+    text-align: left;
+  }
+}
+
+/* Mobile layout safeguards */
+@media (max-width: 760px) {
+  .student-main-content,
+  .student-main-content * {
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .student-main-content .card,
+  .student-main-content [class$="-card"] {
+    height: auto;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .student-main-content h1,
+  .student-main-content h2,
+  .student-main-content h3,
+  .student-main-content p,
+  .student-main-content span,
+  .student-main-content strong,
+  .student-main-content label {
+    overflow-wrap: anywhere;
+    word-break: normal;
+  }
+
+  .student-main-content img,
+  .student-main-content svg {
+    max-width: 100%;
+  }
+
+  .student-main-content input,
+  .student-main-content textarea,
+  .student-main-content select,
+  .student-main-content button {
+    max-width: 100%;
+  }
+
+  .student-dashboard-heading,
+  .teacher-panel-header,
+  .performance-page-header {
+    flex-wrap: wrap;
+  }
+
+  .dashboard-metrics-grid,
+  .teacher-metrics-grid,
+  .performance-analytics-grid {
+    min-width: 0;
+  }
+}
